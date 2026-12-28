@@ -21,6 +21,9 @@
 (function () {
     'use strict';
 
+    // 不遮盖验证页。从「打开贴吧原页」进入的新标签页初始不接管，仍可按 R。
+    if (/百度安全验证|安全验证中心|请完成安全验证|百度安全检查/.test(document.title)) return;
+    let startNative = location.hash === '#tb-moyu-native';
     const RENDER_FRAME_PARAM = '__tb_moyu_render';
     // 用显式 URL 标记隔离内部渲染页，避免油猴沙箱拒绝读取 frameElement 后中断整个脚本初始化。
     if (new URLSearchParams(location.search).get(RENDER_FRAME_PARAM) === '1') return;
@@ -165,6 +168,7 @@
          * @returns {boolean} 最终生效状态。
          */
         getRuntimeBoolean(key, fallback) {
+            if (startNative && key === 'tb__rt_excelMode') return false;
             const value = this.getValue(key);
             if (value === true || value === 'true') return true;
             if (value === false || value === 'false') return false;
@@ -296,7 +300,7 @@
          */
         getImagePreviewUrl(image) {
             // 吧页隐藏渲染时 src 仍可能是通用 icon，占位图不能覆盖 data-original 中的真实缩略图。
-            const attributes = ['data-original', 'data-tb-lazyload', 'original', 'src', 'bpic', 'origin-src'];
+            const attributes = ['data-original', 'data-tb-lazyload', 'original', 'data-src', 'data-original-src', 'data-url', 'src', 'bpic', 'origin-src'];
             for (const attribute of attributes) {
                 const value = image?.getAttribute?.(attribute);
                 if (value && !value.startsWith('data:image')) return this.normalizeImageUrl(value);
@@ -599,7 +603,7 @@
                     [
                         'tb__setting', 'tb__advanced_setting', 'tb__keywords', 'tb__banlist',
                         'tb__rt_hideAvatar', 'tb__rt_hideImage', 'tb__rt_darkMode',
-                        'tb__rt_eyeCareMode', 'tb__rt_excelMode'
+                        'tb__rt_eyeCareMode', 'tb__rt_excelMode', 'tb__rt_readTab'
                     ].forEach(key => ctx.deleteValue(key));
                     ctx.popMsg('已重置，刷新页面生效');
                 });
@@ -608,7 +612,7 @@
                 cover.querySelector('#tb__export_btn').addEventListener('click', () => {
                     const runtimeKeys = [
                         'tb__rt_hideAvatar', 'tb__rt_hideImage', 'tb__rt_darkMode',
-                        'tb__rt_eyeCareMode', 'tb__rt_excelMode'
+                        'tb__rt_eyeCareMode', 'tb__rt_excelMode', 'tb__rt_readTab'
                     ];
                     const runtime = {};
                     runtimeKeys.forEach(key => {
@@ -641,7 +645,7 @@
                         }
                         const allowedRuntimeKeys = new Set([
                             'tb__rt_hideAvatar', 'tb__rt_hideImage', 'tb__rt_darkMode',
-                            'tb__rt_eyeCareMode', 'tb__rt_excelMode'
+                            'tb__rt_eyeCareMode', 'tb__rt_excelMode', 'tb__rt_readTab'
                         ]);
                         if (data.runtime && typeof data.runtime === 'object') {
                             Object.entries(data.runtime).forEach(([key, value]) => {
@@ -1355,7 +1359,17 @@
         _active: false,
         style: `
             .tb__excel-overlay{position:fixed;inset:0;z-index:99999;background:#fff;overflow-y:auto;font-family:"Segoe UI",Tahoma,Geneva,Verdana,sans-serif;display:none}
+            .tb__read-error{font:14px/1.65 "Microsoft YaHei",sans-serif;margin:24px auto;padding:22px 24px;border:1px solid #cdded5;border-left:4px solid #217346;max-width:620px;border-radius:5px;background:#f5faf7;color:#183127;text-align:left}
+            .tb__read-error p{margin:0 0 14px;font:inherit;color:inherit}
+            .tb__read-error .tb__native-link,.tb__read-error button{display:inline-block;padding:6px 16px;border-radius:4px;font:inherit;line-height:22px;text-decoration:none!important;cursor:pointer;margin-right:12px;background:white;border:1px solid #217346;color:#195b36!important}
+            .tb__read-error .tb__native-link{background:#217346;color:#fff!important}
+            .tb__read-error small{display:block;margin-top:12px;color:#566960;font-size:12px}
+            body.tb__dark-mode .tb__read-error{background:#192820;border-color:#42654d;color:#deeee4}
+            body.tb__dark-mode .tb__read-error small{color:#acc5b4}
             .tb__excel-overlay.active{display:block}
+            .tb__excel-toolbar .tb__read-tab{display:flex;align-items:center;gap:5px;margin-left:auto;cursor:pointer;white-space:nowrap;color:inherit;font-size:13px}
+            .tb__excel-toolbar .tb__read-tab input{margin:0;accent-color:#13502e}
+            @media(max-width:1080px){.tb__excel-toolbar .tb__excel-menu{display:none!important}}
             .tb__excel-toolbar{background:#217346;color:#fff;padding:4px 12px;display:flex;align-items:center;gap:16px;font-size:13px;position:sticky;top:0;z-index:1}
             .tb__excel-toolbar .tb__excel-logo{font-weight:bold;font-size:15px;margin-right:8px}
             .tb__excel-toolbar .tb__excel-menu{display:flex;gap:2px}
@@ -1370,6 +1384,13 @@
             .tb__excel-formula .tb__formula-name{background:#f3f3f3;border:1px solid #ccc;border-right:none;padding:2px 8px;font-size:12px;min-width:40px;text-align:center}
             .tb__excel-formula .tb__formula-input{flex:1;border:1px solid #ccc;padding:2px 8px;font-size:12px;outline:none}
             .tb__excel-table{width:100%;border-collapse:collapse;font-size:13px}
+            #tb__excel_content .tb__title-cell{cursor:pointer;min-width:140px}
+            #tb__excel_content .tb__title-cell>a{display:block;cursor:pointer;pointer-events:auto;position:relative;z-index:0;padding:3px 0;white-space:normal}
+            #tb__excel_content td{overflow-wrap:anywhere;line-height:1.65}
+            #tb__excel_content .tb__direct{color:#217346;text-decoration:underline}
+            #tb__excel_content .tb__load-more-btn{border:1px solid #d2dcd5;font:inherit;cursor:pointer}
+            #tb__excel_content .tb__excel-table{margin-bottom:6px}
+            #tb__excel_content{padding-bottom:10px}
             .tb__excel-table th{background:#f3f3f3;border:1px solid #c6c6c6;padding:3px 8px;font-weight:normal;color:#333;text-align:center;position:sticky;white-space:nowrap;min-width:30px}
             .tb__excel-table td{border:1px solid #d4d4d4;padding:4px 8px;color:#333;vertical-align:top}
             .tb__excel-table tr:hover td{background:#e8f0fe}
@@ -1416,14 +1437,15 @@
             body.tb__dark-mode .tb__page-info{color:#c9d1d9}
             body.tb__dark-mode .tb__page-input{background:#0d1117;border-color:#30363d;color:#c9d1d9}
         `,
-        _sheetCache: {},
+        _sheetCache: Object.create(null),
         _currentSheet: '__home__',
         _bars: [],
-        _nextPageUrls: {},
+        _nextPageUrls: Object.create(null),
         _loadingMore: false,
         initFunc(ctx) {
             this._active = ctx.getRuntimeBoolean('tb__rt_excelMode', ctx.setting.normal.excelMode);
             ctx.getModule('ShortCutKeys').register('R', 'Excel模式', () => {
+                startNative = false;
                 this._active = !this._active;
                 ctx.setValue('tb__rt_excelMode', this._active ? 'true' : 'false');
                 this._toggle(ctx);
@@ -1431,18 +1453,248 @@
             });
         },
         postProcFunc(ctx) {
-            if (this._active) {
-                this._toggle(ctx);
-                if (ctx.isForms() && this._sheetCache['__home__']?.rows?.length === 0) {
-                    setTimeout(() => {
-                        this._sheetCache = {};
-                        this._bars = [];
-                        this._toggle(ctx);
-                    }, 1500);
+            if (this._active) this._toggle(ctx);
+        },
+        // 新版贴吧首页与吧内列表共用卡片，一个帖子会有多个指向它的操作链接。
+        _modernCards(root, home = false) {
+            const rows = [],
+                seen = new Set();
+            let imageCount = 0;
+            const cards = root.querySelectorAll(
+                '.thread-card, .top-thread-card-item, .thread-card-wrapper, a.thread-content-link, .virtual-list-item .list-title'
+            );
+            for (const node of cards) {
+                if (node.closest('#tb__excel_overlay, .pb-ad-wrapper, .ad-content, .ad-card')) continue;
+                const card = node.closest('.thread-card, .top-thread-card-item, .thread-card-wrapper, .virtual-list-item') || node;
+                const link = node.matches('a[href]')
+                    ? node
+                    : card.querySelector('a.thread-content-link, a[href*="/p/"]') || node.closest('a[href]');
+                let href = this._tiebaUrl(link?.getAttribute('href'));
+                const id = card.getAttribute('data-tid') || card.closest('.thread-card')?.getAttribute('data-tid');
+                if (!href && /^\d+$/.test(id || '')) href = location.origin + '/p/' + id;
+                const tid = href && new URL(href).pathname.match(/^\/p\/(\d+)\/?$/)?.[1];
+                if (!tid || seen.has(tid)) continue;
+                const titleNode = card.querySelector('.thread-title, .list-title, .title-richtext');
+                const summaryNode = card.querySelector('.thread-content, .thread-abstract, .abstract-content');
+                const title =
+                    titleNode?.textContent.trim() ||
+                    link?.getAttribute('title') ||
+                    summaryNode?.textContent.trim()?.slice(0, 85) ||
+                    '查看帖子 ' + tid;
+                const author = card.querySelector('.head-name, .author-name, .user-name')?.textContent.trim() || '';
+                const time = card.querySelector('.desc-info, time, .publish-time')?.textContent.trim() || '';
+                const count = card.querySelector('.comment-link-zone, .comment-num, .reply-num')?.textContent.trim() || '';
+                const source = card.querySelector('.forum-name, .forum-title')?.textContent.trim() || '';
+                const pictures = Array.from(
+                    card.querySelectorAll(
+                        '.image-list-item img, .thread-image img, .media-grid img, .thread-content img, img[data-original]'
+                    )
+                ).filter(
+                    n => !n.closest('.art-video-player, .head-line, .avatar, .action-bar-warp, .tooltip') && this._isContentImage(n)
+                );
+                const photos = this._buildExcelImagesHtml(pictures);
+                const summary = this._escapeHtml((summaryNode?.textContent.trim() || '').slice(0, 240));
+                const media = photos || (card.querySelector('video') ? ' [视频]' : '');
+                const titleLink = `<a class="tb__post-title" href="${this._escapeAttr(href)}">${this._escapeHtml(title)}</a>`;
+                const idx = String(rows.length + 1);
+                const row = home
+                    ? [
+                          idx,
+                          source,
+                          this._htmlCell(titleLink),
+                          this._htmlCell([summary, media].filter(Boolean).join(' ')),
+                          author,
+                          time,
+                      ]
+                    : [idx, this._htmlCell(titleLink + media), author, count, time];
+                row.key = 't' + tid;
+                row.modern = true;
+                rows.push(row);
+                seen.add(tid);
+                imageCount += pictures.length;
+            }
+            return { rows, imageCount, modern: true };
+        },
+        _modernPosts(doc) {
+            const rows = [];
+            const scope = doc.querySelector('.pb-page-wrapper') || doc;
+            const main = scope.querySelector('.pb-content-wrap, .post-content, article [itemprop="articleBody"]');
+            const title = scope.querySelector('.pb-title, .post-title')?.textContent.trim() || '';
+            const authorOf = el =>
+                el?.querySelector('.user-info .head-name, .head-name, .author-name, .user-name')?.textContent.trim() || '';
+            const read = el => {
+                if (!el) return '';
+                const clone = el.cloneNode(true);
+                clone
+                    .querySelectorAll(
+                        'script,style,noscript,button,.pb-ad-wrapper,.ad-content,.action-bar-warp,.user-info,.lzl-wrapper,.pb-lzl-item,.pb-comment-list,.art-video-player .art-controls'
+                    )
+                    .forEach(n => n.remove());
+                return this._processContent(clone, true);
+            };
+            // 虚拟列表更新时，同一回复的旧节点与新节点可能同时存在。
+            const seenKeys = new Set();
+            const add = (label, author, body, time, key) => {
+                if (!body || seenKeys.has(key)) return;
+                seenKeys.add(key);
+                const row = [label, author, this._htmlCell(body), time];
+                row.key = key;
+                row.modern = true;
+                rows.push(row);
+            };
+            if (main) {
+                const content = read(main);
+                const mainArea = main.closest('.image-text, .center-content') || scope;
+                const who = authorOf(mainArea) || authorOf(scope.querySelector('.user-info')?.parentElement);
+                if (content)
+                    add(
+                        '主楼',
+                        who,
+                        (title ? '<b>' + this._escapeHtml(title) + '</b><br>' : '') + content,
+                        mainArea.querySelector('.desc-info, time')?.textContent.trim() || '',
+                        'main'
+                    );
+            }
+            const comments = scope.querySelectorAll('.pb-comment-item, .pb-lzl-item, .pb-content-item, .pb-rich-text');
+            const used = new Set();
+            for (const c of comments) {
+                const parent = c.closest('.pb-lzl-item, .pb-comment-item') || c.closest('.pb-rich-text') || c;
+                if (
+                    used.has(parent) ||
+                    main?.contains(parent) ||
+                    parent.closest('.pb-ad-wrapper, .ad-content, .ad-comment-content, #tb__excel_overlay')
+                )
+                    continue;
+                used.add(parent);
+                const sub = parent.classList.contains('pb-lzl-item');
+                const node = parent.matches('.pb-rich-text, .pb-content-item')
+                    ? parent
+                    : Array.from(parent.querySelectorAll('.pb-rich-text, .pb-content-item, .comment-content'))
+                          .filter(n => n.closest('.pb-lzl-item, .pb-comment-item') === parent)
+                          .sort((a, b) => Number(b.matches('.pb-rich-text')) - Number(a.matches('.pb-rich-text')))[0];
+                const text = read(node);
+                const author = authorOf(parent);
+                const time = parent.querySelector('.comment-desc-left, time')?.textContent.trim() || '';
+                const id = parent.getAttribute('data-id');
+                const group = parent.closest('.pb-comment-item')?.getAttribute('data-id') || '';
+                add(sub ? '↳ 回复' : '回复', author, text, time, (sub ? 's' : 'r') + (id || group + '|' + author + '|' + text));
+            }
+            return rows;
+        },
+        _linkTargets(overlay) {
+            const tab = overlay.querySelector('#tb__read_tab')?.checked;
+            const type = this._sheetCache[this._currentSheet]?.type;
+            const titleColumn = type === 'home' ? 3 : type === 'threads' ? 2 : -1;
+            for (const a of overlay.querySelectorAll('#tb__excel_content .tb__excel-table td a[href]')) {
+                if (!this._tiebaUrl(a.href) || !/^\/p\/\d+\/?$/.test(new URL(a.href).pathname)) continue;
+                if (tab) {
+                    a.target = '_blank';
+                    a.rel = 'noopener noreferrer';
+                } else a.removeAttribute('target');
+                if (a.closest('td')?.cellIndex === titleColumn) {
+                    a.closest('td').classList.add('tb__title-cell');
                 }
             }
         },
+        _mergeModern(overlay, fresh) {
+            const page = this._sheetCache.__home__;
+            if (!page || !fresh.length || !fresh[0].modern) return 0;
+            if (page.rows.length && !page.rows[0].modern) page.rows = [];
+            const byId = new Map(page.rows.map((row, i) => [row.key, i]));
+            const previous = page.rows.length;
+            let changed = false;
+            for (const row of fresh) {
+                const index = byId.get(row.key);
+                if (page.type !== 'forms') row[0] = String(index === undefined ? page.rows.length + 1 : index + 1);
+                if (index === undefined) {
+                    if (row.key === 'main') {
+                        page.rows.unshift(row);
+                        byId.clear();
+                        page.rows.forEach((r, i) => byId.set(r.key, i));
+                    } else {
+                        byId.set(row.key, page.rows.length);
+                        page.rows.push(row);
+                    }
+                    changed = true;
+                } else if (JSON.stringify(page.rows[index]) !== JSON.stringify(row)) {
+                    page.rows[index] = row;
+                    changed = true;
+                }
+            }
+            if (changed && this._currentSheet === '__home__') {
+                const top = overlay.scrollTop;
+                this._renderTable(overlay, page.rows, page.type);
+                overlay.scrollTop = top;
+            }
+            return page.rows.length - previous;
+        },
+        _watchModern(overlay, ctx) {
+            const page = this._sheetCache.__home__;
+            if (!page || !this._active) return;
+            const kind = page.type;
+            const update = () => {
+                if (!this._active || !overlay.isConnected || page !== this._sheetCache.__home__) return;
+                if (this._getPageType(ctx) !== kind || this._livePath !== location.pathname + location.search) {
+                    this._bars = [];
+                    this._toggle(ctx);
+                    return;
+                }
+                if (this._currentSheet !== '__home__') return;
+                const rows = kind === 'forms' ? this._modernPosts(document) : this._modernCards(document, kind === 'home').rows;
+                if (rows.length) this._mergeModern(overlay, rows);
+            };
+            this._livePath = location.pathname + location.search;
+            this._hostWatch = new MutationObserver(records => {
+                if (
+                    !records.some(
+                        r =>
+                            !overlay.contains(r.target) &&
+                            !r.target.parentElement?.closest('.tb__docker,#tb__setting_cover,#tb__img_viewer')
+                    )
+                )
+                    return;
+                if (this._liveTimer) return;
+                this._liveTimer = setTimeout(() => {
+                    this._liveTimer = 0;
+                    update();
+                }, 250);
+            });
+            this._hostWatch.observe(document.body, { childList: true, subtree: true, characterData: true });
+        },
+        async _advanceModern(overlay, button) {
+            if (button.disabled) return;
+            const page = this._sheetCache.__home__;
+            if (!page || this._currentSheet !== '__home__') return;
+            const forms = page.type === 'forms';
+            const first = document.querySelector(
+                forms ? '.pb-comment-list, .pb-content-wrap, .post-content' : '.thread-card, .thread-content-link, .top-thread-card'
+            );
+            let scroller = first?.parentElement;
+            while (
+                scroller &&
+                scroller !== document.body &&
+                !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight + 1)
+            )
+                scroller = scroller.parentElement;
+            if (!scroller || scroller === document.body) scroller = document.scrollingElement || document.documentElement;
+            const n = page.rows.length;
+            button.disabled = true;
+            button.textContent = '正在读取…';
+            scroller.scrollTop += Math.max(400, Math.floor(scroller.clientHeight * 0.85));
+            for (let k = 0; k < 6; k++) {
+                await new Promise(done => setTimeout(done, 250));
+                if (!this._active || this._currentSheet !== '__home__' || this._sheetCache.__home__ !== page) return;
+                const more = forms ? this._modernPosts(document) : this._modernCards(document, page.type === 'home').rows;
+                this._mergeModern(overlay, more);
+                if (page.rows.length > n) break;
+            }
+            if (button.isConnected) {
+                button.disabled = false;
+                button.textContent = page.rows.length === n ? '暂未发现更多内容，点击继续向下读取' : '继续读取';
+            }
+        },
         _getPageType(ctx) {
+            if (document.querySelector('.pb-page-wrapper .pb-content-wrap, .pb-page-wrapper .pb-comment-list')) return 'forms';
             if (ctx.isForms()) return 'forms';
             if (ctx.isThreads()) return 'threads';
             return 'home';
@@ -1470,6 +1722,7 @@
          * @returns {string} 安全的 HTTP(S) 地址；协议不受支持或解析失败时返回空字符串。
          */
         _safeHref(value) {
+            if (!value || !String(value).trim()) return '';
             try {
                 const url = new URL(value, location.href);
                 return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
@@ -1537,6 +1790,7 @@
             overlay.dataset.tbEventsBound = '1';
             overlay.addEventListener('click', event => {
                 const content = overlay.querySelector('#tb__excel_content');
+                if (event.target.closest('.tb__read-error, .tb__direct')) return;
                 if (!content || !content.contains(event.target)) return;
                 const toggle = event.target.closest('.tb__lzl-toggle');
                 if (toggle) {
@@ -1545,7 +1799,23 @@
                     return;
                 }
                 const link = event.target.closest('a[href]');
-                if (link && /\/p\/\d+/.test(link.href)) {
+                if (!link && !event.target.closest('img,button,input,video,.tb__img-tag')) {
+                    const cellLink = event.target.closest('td.tb__title-cell')?.querySelector('a[href]');
+                    if (cellLink) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cellLink.click();
+                        return;
+                    }
+                }
+                if (link && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey &&
+                    this._tiebaUrl(link.href) && /^\/p\/\d+\/?$/.test(new URL(link.href).pathname)) {
+                    if (overlay.querySelector('#tb__read_tab')?.checked) {
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        event.stopPropagation();
+                        return;
+                    }
                     event.preventDefault();
                     event.stopPropagation();
                     this._openPost(link.href, link.textContent.trim(), overlay);
@@ -1564,6 +1834,7 @@
             const seen = new Set();
             const bars = [];
             const addBar = (a) => {
+                if (a.closest('#tb__excel_overlay')) return;
                 const href = a.getAttribute('href') || a.href || '';
                 const kw = this._decodeForumKeyword(href, a.textContent);
                 if (seen.has(kw) || !kw) return;
@@ -1641,23 +1912,24 @@
         _collectThreadRows(root) {
             const rows = [];
             let imageCount = 0;
-            root.querySelectorAll('.j_thread_list[data-field]').forEach((el, index) => {
-                const titleLink = el.querySelector('.threadlist_title a, a.j_th_tit');
+            root.querySelectorAll('.j_thread_list, li.threadlist_bright').forEach((el, index) => {
+                const titleLink = el.querySelector('.threadlist_title a, a.j_th_tit, a[href*="/p/"]');
                 const titleText = el.querySelector('.j_th_tit') || titleLink;
                 const title = titleText?.textContent?.trim() || '';
-                let href = this._safeHref(titleLink?.getAttribute('href') || '');
+                let href = this._tiebaUrl(titleLink?.getAttribute('href') || '');
 
                 let dataField = {};
                 try {
                     dataField = JSON.parse(el.getAttribute('data-field') || '{}');
                 } catch {}
-                if (!href && dataField.id) href = 'https://tieba.baidu.com/p/' + dataField.id;
-                const author = dataField.author_name || el.querySelector('.frs-author-name')?.textContent?.trim() || '';
+                if ((!href || !/\/p\/\d+/.test(href)) && /^\d+$/.test(String(dataField?.id))) href = 'https://tieba.baidu.com/p/' + dataField.id;
+                if (!href || !/\/p\/\d+/.test(href)) return;
+                const author = dataField?.author_name || el.querySelector('.frs-author-name')?.textContent?.trim() || '';
 
                 const replyElement = el.querySelector('.threadlist_rep_num');
                 const replyText = replyElement?.querySelector('.red_text')?.textContent?.trim()
                     || replyElement?.textContent?.trim().match(/\d+/)?.[0];
-                const reply = replyText || String(dataField.reply_num || 0);
+                const reply = replyText || String(dataField?.reply_num || 0);
                 const last = el.querySelector('.threadlist_author .frs-author-name-wrap .frs-author-name, .is_show_create_time')?.textContent?.trim() || '';
 
                 const mediaImages = el.querySelectorAll('.threadlist_media img, .threadlist_pic img');
@@ -1670,28 +1942,30 @@
                     rows.push([`${index + 1}`, this._htmlCell(titleCell), author, reply, last]);
                 }
             });
-            return { rows, imageCount };
+            return rows.length ? { rows, imageCount } : this._modernCards(root);
         },
         /**
-         * 在隐藏的同源贴吧页面中等待站点脚本补齐动态缩略图，再返回可安全解析的 DOM 快照。
-         * @param {string} href 需要渲染的贴吧列表 URL。
+         * 等待同源贴吧页面渲染帖子列表、正文或回复，再返回 DOM 快照。
+         * @param {string} href 需要渲染的吧页或帖子 URL。
          * @returns {Promise<Document|null>} 渲染完成的文档快照；超时、跨域或加载失败时返回 null。
          */
         _loadRenderedForumDocument(href) {
             return new Promise(resolve => {
                 let parsedUrl;
                 try {
-                    parsedUrl = new URL(href, location.href);
+                    parsedUrl = new URL(this._tiebaUrl(href));
                 } catch {
                     resolve(null);
                     return;
                 }
-                if (parsedUrl.origin !== location.origin || parsedUrl.pathname !== '/f') {
+                if (parsedUrl.origin !== location.origin || !/^\/(?:f|p\/\d+)\/?$/.test(parsedUrl.pathname)) {
                     resolve(null);
                     return;
                 }
                 // 子页面会再次命中用户脚本，通过查询参数让它在入口安全退出，避免递归创建 Excel 外壳。
-                parsedUrl.searchParams.set(RENDER_FRAME_PARAM, '1');
+                // 保留旧吧名的 GBK 百分号编码。
+                parsedUrl.search += (parsedUrl.search ? '&' : '?') + RENDER_FRAME_PARAM + '=1';
+                const post = parsedUrl.pathname.startsWith('/p/');
 
                 const frame = document.createElement('iframe');
                 frame.className = 'tb__forum-render-frame';
@@ -1726,9 +2000,15 @@
                             finish(null);
                             return;
                         }
-                        const threadCount = frameDocument?.querySelectorAll('.j_thread_list[data-field]').length || 0;
-                        const imageCount = frameDocument?.querySelectorAll('.threadlist_media img, .threadlist_pic img').length || 0;
-                        if (imageCount > 0 || (threadCount > 0 && attempts >= 20)) {
+                        if (!frameDocument) return finish(null);
+                        if (/百度安全验证|安全验证中心|请完成安全验证|百度安全检查/.test(frameDocument.title)) return finish(frameDocument);
+                        const threadCount = frameDocument.querySelectorAll('.j_thread_list, li.threadlist_bright, .thread-card, .top-thread-card-item').length;
+                        const imageCount = frameDocument.querySelectorAll('.threadlist_media img, .threadlist_pic img, .thread-card .image-list-item img').length;
+                        const hasBody = post && Array.from(frameDocument.querySelectorAll('.d_post_content, .j_d_post_content, .p_content, [id^="post_content_"], .pb-content-wrap, .post-content, .pb-comment-item .pb-rich-text'))
+                            .some(el => el.textContent.trim() || el.querySelector('img, video'));
+                        const commentsReady = !frameDocument.querySelector('.pb-content-wrap')
+                            || frameDocument.querySelector('.pb-comment-item') || attempts >= 12;
+                        if (post ? hasBody && commentsReady : threadCount && (imageCount || attempts >= 12)) {
                             finish(frameDocument);
                             return;
                         }
@@ -1743,13 +2023,18 @@
                         frameDocument = frame.contentDocument;
                     } catch {}
                     finish(frameDocument);
-                }, 4000);
+                }, 8500);
                 frame.src = parsedUrl.href;
                 document.body.appendChild(frame);
             });
         },
         _toggle(ctx) {
             this._ctx = ctx;
+            this._reading = {};
+            clearTimeout(this._waitForBody);
+            this._hostWatch?.disconnect();
+            clearTimeout(this._liveTimer);
+            this._liveTimer = 0;
             ctx.syncExcelManagedDisplay(this._active);
             let overlay = document.getElementById('tb__excel_overlay');
             if (!this._active) {
@@ -1777,19 +2062,15 @@
 
             this._currentSheet = '__home__';
             const rows = this._collectData(ctx, pageType);
-            this._sheetCache['__home__'] = {
-                rows,
-                type: pageType,
-                originalUrl: pageType === 'forms' ? this._safeHref(location.href) : ''
-            };
+            delete this._nextPageUrls['__home__'];
+            this._sheetCache['__home__'] = pageType === 'forms'
+                ? this._postInfo(document, location.href, rows)
+                : {rows, type: pageType, originalUrl: ''};
 
             if (pageType === 'home') {
                 this._nextPageUrls['__home__'] = '__home_scroll__';
-            } else {
-                const nextLink = document.querySelector('.pb_list_pager a.next, #frs_list_pager a.next, .l_pager .pager_next, .pager a.next, a.j_pagebar_next, a[href*="pn="]');
-                if (nextLink && nextLink.href && /pn=\d+/.test(nextLink.href)) {
-                    this._nextPageUrls['__home__'] = nextLink.href;
-                }
+            } else if (pageType === 'threads') {
+                this._nextPageUrls.__home__ = this._nextForumPage(document, location.href);
             }
 
             const isNotHome = pageType !== 'home';
@@ -1811,7 +2092,8 @@
                     <div class="tb__excel-menu">
                         <span>文件</span><span>开始</span><span>插入</span><span>页面布局</span><span>公式</span><span>数据</span><span>审阅</span><span>视图</span>
                     </div>
-                    <a id="tb__excel_origin" target="_blank" rel="noopener noreferrer" style="margin-left:auto;color:inherit;text-decoration:none;display:none" title="在新标签页打开贴吧原贴">↗ 打开原贴</a>
+                    <label class="tb__read-tab" title="在浏览器新标签页中加载贴吧并显示表格"><input type="checkbox" id="tb__read_tab">新标签页阅读</label>
+                    <a id="tb__excel_origin"  target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;display:none" title="在新标签页打开贴吧原贴">↗ 打开原贴</a>
                     <span style="cursor:pointer" id="tb__excel_setting" title="打开摸鱼设置">⚙ 设置</span>
                     <span style="cursor:pointer" id="tb__excel_close" title="退出Excel模式">✕ 退出</span>
                 </div>
@@ -1839,8 +2121,39 @@
                     <span id="tb__row_count">共 ${rows.length} 行</span>
                 </div>`;
 
+            const readTab = overlay.querySelector('#tb__read_tab');
+            readTab.checked = ctx.getRuntimeBoolean('tb__rt_readTab', false);
+            readTab.addEventListener('change', () => {
+                ctx.setValue('tb__rt_readTab', String(readTab.checked));
+                readTab.blur();
+                this._linkTargets(overlay);
+            });
             this._bindOverlayEvents(overlay);
             this._renderTable(overlay, rows, pageType);
+            this._watchModern(overlay, ctx);
+            if (!rows.length) {
+                // 直接打开的帖子也可能先有空外壳。只等当前页面的 DOM，不重复发请求。
+                const token = this._reading;
+                let attempts = 0;
+                const check = () => {
+                    if (token !== this._reading || !this._active || this._currentSheet !== '__home__') return;
+                    if (this._sheetCache.__home__?.rows.length) return;
+                    const fresh = this._collectData(ctx, pageType);
+                    if (fresh.length) {
+                        if (pageType === 'forms') this._sheetCache.__home__ = this._postInfo(document, location.href, fresh);
+                        else {
+                            this._sheetCache.__home__.rows = fresh;
+                            this._nextPageUrls.__home__ = pageType === 'home' ? '__home_scroll__' : this._nextForumPage(document, location.href);
+                        }
+                        this._renderTable(overlay, fresh, pageType);
+                    } else if (++attempts < 40) {
+                        this._waitForBody = setTimeout(check, 250);
+                    } else {
+                        this._showReadError(overlay, location.href, this._readError('此页没有可读取的内容。按 R 返回原网页检查登录、验证或帖子状态。'), () => this._toggle(ctx));
+                    }
+                };
+                this._waitForBody = setTimeout(check, 250);
+            }
             this._syncOriginalPostLink(overlay, this._sheetCache['__home__'].originalUrl);
 
             overlay.querySelector('#tb__excel_setting').addEventListener('click', () => {
@@ -1862,6 +2175,11 @@
                 } else {
                     tab.addEventListener('click', (e) => {
                         if (e.target.classList.contains('tb__tab-close')) return;
+                        const url = this._tiebaUrl(tab.dataset.href);
+                        if (url && (readTab.checked || e.ctrlKey || e.metaKey)) {
+                            window.open(url, '_blank', 'noopener,noreferrer');
+                            return;
+                        }
                         this._switchSheet(tab, overlay, ctx);
                     });
                 }
@@ -1889,6 +2207,10 @@
             });
         },
         _renderTable(overlay, rows, type) {
+            if (!rows.length) {
+                this._showReadError(overlay, location.href, this._readError('正在等待页面内容。如需检查验证提示，可按 R 返回原网页。'), () => this._toggle(this._ctx));
+                return;
+            }
             const headerMap = {
                 threads: ['', '序号', '标题', '作者', '回复', '最后回复'],
                 forms: ['', '楼层', '作者', '内容', '时间'],
@@ -1904,7 +2226,31 @@
             content.innerHTML = `<table class="tb__excel-table">${tableHTML}</table>`;
 
             const nextUrl = this._nextPageUrls[this._currentSheet];
-            if (nextUrl || type === 'forms') {
+            this._linkTargets(overlay);
+            if (rows[0]?.modern) {
+                const more = document.createElement('div');
+                more.className = 'tb__pagination';
+                if (this._currentSheet === '__home__') {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'tb__load-more-btn';
+                    btn.textContent = type === 'forms' ? '继续读取回复' : '继续读取帖子';
+                    btn.addEventListener('click', () => this._advanceModern(overlay, btn));
+                    more.appendChild(btn);
+                } else {
+                    const href = this._tiebaUrl(overlay.querySelector('.tb__sheet-tab.active')?.dataset.href);
+                    if (href) {
+                        const a = document.createElement('a');
+                        a.href = href;
+                        a.target = '_blank';
+                        a.rel = 'noopener noreferrer';
+                        a.textContent = type === 'forms' ? '在新标签页继续阅读回复 ↗' : '在新标签页继续浏览本吧 ↗';
+                        a.className = 'tb__direct';
+                        more.appendChild(a);
+                    }
+                }
+                content.appendChild(more);
+            } else if (nextUrl || type === 'forms') {
                 const pagination = document.createElement('div');
                 pagination.className = 'tb__pagination';
 
@@ -1960,6 +2306,7 @@
         },
         async _loadMoreRows(overlay) {
             if (this._loadingMore) return;
+            const token = this._reading;
             const sheetKey = this._currentSheet;
             const nextUrl = this._nextPageUrls[sheetKey];
             if (!nextUrl) return;
@@ -1970,7 +2317,7 @@
 
             try {
                 const cached = this._sheetCache[sheetKey];
-                if (!cached) return;
+                if (!cached) { this._loadingMore = false; return; }
 
                 const type = cached.type;
                 const newRows = [];
@@ -2033,256 +2380,271 @@
                         return;
                     }
                 } else {
-                    const resp = await fetch(nextUrl, { credentials: 'include' });
-                    const html = await resp.text();
-                    const uncommented = html.replace(/<!--/g, '').replace(/-->/g, '');
-                    const parser = new DOMParser();
-                    const doc = parser.parseFromString(uncommented, 'text/html');
-
-                if (type === 'threads') {
-                    doc.querySelectorAll('.j_thread_list[data-field]').forEach((el, i) => {
-                        let title = '', href = '', author = '', reply = '0';
-                        const titleLink = el.querySelector('.threadlist_title a, a.j_th_tit');
-                        const titleText = el.querySelector('.j_th_tit') || titleLink;
-                        if (titleText) title = titleText.textContent.trim();
-                        if (titleLink) {
-                            href = this._safeHref(titleLink.getAttribute('href') || '');
-                            if (href && !href.startsWith('http')) href = 'https://tieba.baidu.com' + href;
-                        }
-                        if (!href) {
-                            try {
-                                const df = el.getAttribute('data-field');
-                                if (df) {
-                                    const parsed = JSON.parse(df);
-                                    if (parsed.id) href = 'https://tieba.baidu.com/p/' + parsed.id;
-                                    if (!author && parsed.author_name) author = parsed.author_name;
-                                }
-                            } catch {}
-                        }
-                        if (!author) {
-                            try {
-                                const df = el.getAttribute('data-field');
-                                if (df) author = JSON.parse(df).author_name || '';
-                            } catch {}
-                        }
-                        if (!author) author = el.querySelector('.frs-author-name')?.textContent?.trim() || '';
-
-                        reply = '0';
-                        const replyEl = el.querySelector('.threadlist_rep_num');
-                        if (replyEl) {
-                            const redText = replyEl.querySelector('.red_text');
-                            if (redText) {
-                                reply = redText.textContent.trim();
-                            } else {
-                                const allText = replyEl.textContent.trim();
-                                const match = allText.match(/\d+/);
-                                if (match) reply = match[0];
-                            }
-                        }
-                        if (!reply || reply === '0') {
-                            try {
-                                const df = el.getAttribute('data-field');
-                                if (df) {
-                                    const parsed = JSON.parse(df);
-                                    if (parsed.reply_num) reply = String(parsed.reply_num);
-                                }
-                            } catch {}
-                        }
-
-                        const last = el.querySelector('.threadlist_author .frs-author-name-wrap .frs-author-name, .is_show_create_time')?.textContent?.trim() || '';
-
-                        const imgHtml = this._buildExcelImagesHtml(el.querySelectorAll('.threadlist_media img, .threadlist_pic img'));
-
-                        if (title) {
-                            const idx = cached.rows.length + newRows.length;
-                            const titleCell = href
-                                ? `<a href="${this._escapeAttr(href)}">${this._escapeHtml(title)}</a>${imgHtml}`
-                                : `${this._escapeHtml(title)}${imgHtml}`;
-                            newRows.push([`${idx + 1}`, this._htmlCell(titleCell), author, reply, last]);
-                        }
-                    });
-                } else if (type === 'home') {
-                    const ctx = this._ctx;
-                    doc.querySelectorAll('.j_feed_li, li.j_feed_li').forEach((el, i) => {
-                        const barName = el.querySelector('.n_name, .feed-forum-link, a[href*="/f?kw="]')?.textContent?.trim() || '';
-                        const allLinks = Array.from(el.querySelectorAll('a'));
-                        const titleLink = allLinks.find(a => a.href && /\/p\/\d+/.test(a.href));
-                        const title = titleLink?.textContent?.trim() || '';
-                        const href = this._safeHref(titleLink?.href || '');
-
-                        let abs = '';
-                        const absEl = el.querySelector('.n_txt, .feed_tle, .n_feed_abs');
-                        if (absEl) abs = this._processContent(absEl);
-                        if (!abs) {
-                            const fallbackEl = el.querySelector('.n_feed_content, .feed_content, .j_feed_content');
-                            if (fallbackEl) abs = this._processContent(fallbackEl);
-                        }
-
-                        const imgHtml = this._buildExcelImagesHtml(el.querySelectorAll('img'));
-
-                        if (!abs && !imgHtml) {
-                            const allText = el.textContent || '';
-                            const cleaned = allText.replace(barName, '').replace(title, '').trim();
-                            abs = this._escapeHtml(cleaned.slice(0, 80));
-                        }
-
-                        const authorLink = allLinks.find(a => a.href && /\/home\/main/.test(a.href));
-                        const author = authorLink?.textContent?.trim() || '';
-                        const timeEl = el.querySelector('.n_time, .feed_time, time');
-                        const time = timeEl?.textContent?.trim() || '';
-                        if (title || barName) {
-                            const idx = cached.rows.length + newRows.length;
-                            const titleCell = (title && href)
-                                ? `<a href="${this._escapeAttr(href)}">${this._escapeHtml(title)}</a>`
-                                : (title ? this._escapeHtml(title) : '-');
-                            newRows.push([
-                                `${idx + 1}`,
-                                barName,
-                                this._htmlCell(titleCell),
-                                this._htmlCell((abs + ' ' + imgHtml).trim() || '-'),
-                                author,
-                                time
-                            ]);
-                        }
-                    });
-                } else if (type === 'forms') {
-                    const tidMatch = nextUrl.match(/\/p\/(\d+)/);
-                    const tid = tidMatch ? tidMatch[1] : '';
-
-                    doc.querySelectorAll('.l_post').forEach((el, i) => {
-                        let author = '', pid = '', commentNum = 0;
-                        try {
-                            const df = el.getAttribute('data-field');
-                            if (df) {
-                                const parsed = JSON.parse(df);
-                                author = parsed.author?.user_name || '';
-                                pid = parsed.content?.post_id || '';
-                                commentNum = parseInt(parsed.content?.comment_num) || 0;
-                            }
-                        } catch {}
-                        if (!author) author = el.querySelector('.p_author_name, .d_name a')?.textContent?.trim() || '';
-                        const contentEl = this._clonePostContent(el.querySelector('.d_post_content, .j_d_post_content, .p_content'));
-                        let postContent = this._processContent(contentEl);
-                        postContent = postContent.replace(/该楼层疑似违规已被系统折叠/g, '')
-                            .replace(/隐藏此楼/g, '').replace(/查看此楼/g, '')
-                            .replace(/^\s+/, '');
-                        if (commentNum > 0 && pid && tid) {
-                            postContent += ` <span class="tb__lzl-toggle" data-pid="${pid}" data-tid="${tid}" data-count="${commentNum}">▶ 展开回复(${commentNum})</span>`;
-                        }
-                        const tail = el.querySelector('.post-tail-wrap span, .p_tail, .acore_reply_tail')?.textContent?.trim() || '';
-                        const floorNum = cached.rows.length + newRows.length + 1;
-                        newRows.push([`${floorNum}楼`, author, this._htmlCell(postContent), tail]);
-                    });
-                }
-
-                    const nextLink = doc.querySelector('.pb_list_pager a.next, #frs_list_pager a.next, .l_pager .pager_next, .pager a.next, a.j_pagebar_next, a[href*="pn="]');
-                    if (nextLink && nextLink.href && /pn=\d+/.test(nextLink.href)) {
-                        this._nextPageUrls[sheetKey] = nextLink.href.startsWith('http') ? nextLink.href : 'https://tieba.baidu.com' + nextLink.href;
-                    } else {
-                        delete this._nextPageUrls[sheetKey];
+                    if (type !== 'threads') return;
+                    const page = await this._readPage(nextUrl, 'threads');
+                    if (this._reading !== token || this._sheetCache[sheetKey] !== cached) return;
+                    const ids = new Set();
+                    const rowId = row => row[1]?.html?.match(/\/p\/(\d+)/)?.[1];
+                    cached.rows.forEach(row => { const id = rowId(row); if (id) ids.add(id); });
+                    for (const row of page.rows) {
+                        const id = rowId(row);
+                        if (id && ids.has(id)) continue;
+                        if (id) ids.add(id);
+                        row[0] = String(cached.rows.length + newRows.length + 1);
+                        newRows.push(row);
                     }
+                    if (page.next && page.next !== nextUrl) this._nextPageUrls[sheetKey] = page.next;
+                    else delete this._nextPageUrls[sheetKey];
                 }
 
+                if (this._reading !== token || this._sheetCache[sheetKey] !== cached) return;
                 cached.rows.push(...newRows);
                 this._renderTable(overlay, cached.rows, cached.type);
 
                 this._ctx.popNotification(`已加载 ${newRows.length} 行新数据`);
             } catch (e) {
-                console.error('Load more failed:', e);
-                this._ctx.popNotification('加载失败，请重试', 2000);
-                if (btn) btn.textContent = '▼ 加载更多';
+                if (this._reading === token && this._currentSheet === sheetKey) {
+                    if (btn) btn.textContent = '▼ 加载更多';
+                    this._showReadError(overlay, nextUrl, e, () => this._loadMoreRows(overlay), true);
+                }
+            } finally {
+                this._loadingMore = false;
             }
-            this._loadingMore = false;
+        },
+        // 仅允许同源贴吧的列表、帖子与楼中楼链接。
+        _tiebaUrl(href) {
+            if (!href) return '';
+            try {
+                const u = new URL(href, location.href);
+                if (
+                    u.hostname !== 'tieba.baidu.com' ||
+                    u.port ||
+                    u.username ||
+                    u.password ||
+                    !/^https?:$/.test(u.protocol) ||
+                    !/^\/(?:p\/(?:\d+|comment)|f)\/?$/.test(u.pathname)
+                )
+                    return '';
+                if (location.protocol === 'https:') u.protocol = 'https:';
+                return u.origin === location.origin ? u.href : '';
+            } catch {
+                return '';
+            }
+        },
+        _readError(message) {
+            const e = new Error(message);
+            e.tip = message;
+            return e;
+        },
+        _checkDocument(doc, status = 200) {
+            const title = doc?.title || '';
+            if (/百度安全验证|安全验证中心|请完成安全验证|百度安全检查/.test(title)) {
+                throw this._readError(
+                    '百度要求安全验证' + (status >= 400 ? '（HTTP ' + status + '）' : '') + '。请打开贴吧原页完成验证，再回来重试。'
+                );
+            }
+            if (status === 401 || /百度帐号登录|登录百度|百度账号登录/.test(title)) {
+                throw this._readError('需要登录。请在贴吧原页登录后重试。');
+            }
+            if (status === 403) throw this._readError('贴吧拒绝了本次请求（HTTP 403）。请打开贴吧原页检查登录或验证提示。');
+            if (status === 429) throw this._readError('请求过于频繁（HTTP 429）。请稍后再试。');
+            if (status === 404 || /帖子不存在|贴吧不存在|帖子已被删除/.test(title)) {
+                throw this._readError('没有找到这条内容，可能已删除或链接已失效。');
+            }
+            if (status >= 400) throw this._readError('贴吧暂时无法提供内容（HTTP ' + status + '）。');
+        },
+        async _fetchDocument(href) {
+            const url = this._tiebaUrl(href);
+            if (!url) throw this._readError('此链接不是当前贴吧的有效地址。');
+            const ac = new AbortController();
+            const timeout = setTimeout(() => ac.abort(), 12000);
+            try {
+                const resp = await fetch(url, { credentials: 'same-origin', mode: 'same-origin', signal: ac.signal });
+                const html = await resp.text();
+                const doc = new DOMParser().parseFromString(html.replace(/<!--|-->/g, ''), 'text/html');
+                this._checkDocument(doc, resp.status);
+                if (resp.ok === false) throw this._readError('贴吧未返回正常页面，请打开原页查看。');
+                if (resp.url && new URL(resp.url, location.href).origin !== location.origin) {
+                    throw this._readError('页面跳转到了其他站点。请打开原页检查登录或验证提示。');
+                }
+                return doc;
+            } catch (e) {
+                if (e.tip) throw e;
+                if (ac.signal.aborted) throw this._readError('读取超时，请检查网络或打开贴吧原页。');
+                throw this._readError('请求失败。请打开贴吧原页检查网络、登录或验证提示。');
+            } finally {
+                clearTimeout(timeout);
+            }
+        },
+        _postRows(doc, url, page = 1) {
+            const modern = this._modernPosts(doc);
+            if (modern.length) return modern;
+            const tid = new URL(url).pathname.match(/^\/p\/(\d+)/)?.[1];
+            const rows = [];
+            let posts = Array.from(doc.querySelectorAll('.l_post, .j_l_post'));
+            if (!posts.length)
+                posts = Array.from(doc.querySelectorAll('#j_p_postlist .d_post_content, #pb_content .j_d_post_content'));
+            posts.forEach((el, i) => {
+                let data;
+                try {
+                    data = JSON.parse(el.getAttribute('data-field') || '{}');
+                } catch {}
+                const author = data?.author?.user_name || el.querySelector('.p_author_name, .d_name a')?.textContent.trim() || '';
+                const pid = String(data?.content?.post_id || '');
+                const count = Number.parseInt(data?.content?.comment_num, 10);
+                const selector = '.d_post_content, .j_d_post_content, .p_content, [id^="post_content_"]';
+                const body = el.matches(selector) ? el : el.querySelector(selector);
+                let text = this._processContent(this._clonePostContent(body), true)
+                    .replace(/该楼层疑似违规已被系统折叠|隐藏此楼|查看此楼/g, '')
+                    .trim();
+                if (!text) return;
+                if (tid && /^\d+$/.test(pid) && count > 0) {
+                    text += ` <span class="tb__lzl-toggle" data-pid="${pid}" data-tid="${tid}" data-count="${count}">▶ 展开回复(${count})</span>`;
+                }
+                const tail = el.querySelector('.post-tail-wrap span, .p_tail, .acore_reply_tail')?.textContent.trim() || '';
+                const floor = Number.parseInt(data?.content?.post_no, 10) || (page - 1) * 30 + i + 1;
+                rows.push([floor + '楼', String(author), this._htmlCell(text), tail]);
+            });
+            return rows;
+        },
+        _postInfo(doc, href, rows, knownPages = 1) {
+            const url = new URL(href);
+            const currentPage = Math.max(1, parseInt(url.searchParams.get('pn'), 10) || 1);
+            const baseUrl = url.origin + url.pathname;
+            let totalPages = Math.max(currentPage, knownPages, Math.ceil(rows.length / 30), 1);
+            doc.querySelectorAll('.l_pager, .pb_list_pager, .l_reply_num, .pb_footer').forEach(pager => {
+                totalPages = Math.max(totalPages, Number(pager.textContent.match(/共\s*(\d+)\s*页/)?.[1]) || 1);
+                for (const a of pager.querySelectorAll('a[href*="pn="]')) {
+                    const linked = this._tiebaUrl(
+                        a.getAttribute('href').startsWith('?') ? baseUrl + a.getAttribute('href') : a.getAttribute('href')
+                    );
+                    if (linked && new URL(linked).pathname === url.pathname) {
+                        totalPages = Math.max(totalPages, parseInt(new URL(linked).searchParams.get('pn'), 10) || 1);
+                    }
+                }
+            });
+            return { rows, type: 'forms', baseUrl, currentPage, totalPages, originalUrl: url.href };
+        },
+        _nextForumPage(doc, url) {
+            const u = new URL(url);
+            const current = Number(u.searchParams.get('pn')) || 0;
+            for (const a of doc.querySelectorAll(
+                '#frs_list_pager a[href], .pb_list_pager a.next, .l_pager .pager_next, a.j_pagebar_next, .pager a.next'
+            )) {
+                const href = this._tiebaUrl(new URL(a.getAttribute('href'), u).href);
+                if (!href || new URL(href).pathname !== '/f') continue;
+                if (Number(new URL(href).searchParams.get('pn')) > current) return href;
+            }
+            return '';
+        },
+        async _readPage(href, type, knownPages = 1) {
+            const url = this._tiebaUrl(href);
+            let doc = await this._fetchDocument(url);
+            const isPost = type === 'forms';
+            const page = Math.max(1, parseInt(new URL(url).searchParams.get('pn'), 10) || 1);
+            const extract = root => (isPost ? { rows: this._postRows(root, url, page) } : this._collectThreadRows(root));
+            let data = extract(doc);
+            let rendered = false;
+            // 仅普通成功响应缺少正文时等站点渲染。验证、登录、拒绝访问等均直接交给用户。
+            if (!data.rows.length) {
+                const live = await this._loadRenderedForumDocument(url);
+                if (live) {
+                    this._checkDocument(live);
+                    doc = live;
+                    data = extract(live);
+                    rendered = true;
+                }
+            }
+            if (!data.rows.length)
+                throw this._readError(
+                    isPost
+                        ? '页面没有可读取的正文。帖子可能已删除、尚未加载或需要登录，请查看贴吧原页。'
+                        : '页面没有可读取的帖子列表。请打开贴吧原页检查页面内容。'
+                );
+            if (isPost) return this._postInfo(doc, url, data.rows, knownPages);
+            return {
+                rows: data.rows,
+                type,
+                next: this._nextForumPage(doc, url),
+                loadMedia: !rendered && !data.modern && !data.imageCount,
+            };
+        },
+        _showReadError(overlay, href, error, retry, keepRows = false) {
+            const content = overlay.querySelector('#tb__excel_content');
+            content.querySelector('.tb__read-error')?.remove();
+            if (!keepRows) {
+                content.replaceChildren();
+                overlay.querySelector('#tb__row_count').textContent = '未加载';
+            }
+            const panel = document.createElement('section');
+            panel.className = 'tb__read-error';
+            panel.setAttribute('role', 'status');
+            const message = document.createElement('p');
+            message.textContent = error?.tip || '暂时无法读取该页面，请打开贴吧原页查看。';
+            panel.appendChild(message);
+            const hrefSafe = this._tiebaUrl(href);
+            if (hrefSafe) {
+                const url = new URL(hrefSafe);
+                url.hash = 'tb-moyu-native';
+                const native = document.createElement('a');
+                native.href = url.href;
+                native.className = 'tb__native-link';
+                native.textContent = '打开贴吧原页 ↗';
+                native.title = '新标签页先显示原网页，按 R 进入表格';
+                native.target = '_blank';
+                native.rel = 'noopener noreferrer';
+                panel.appendChild(native);
+            }
+            const button = document.createElement('button');
+            button.className = 'tb__retry';
+            button.type = 'button';
+            button.textContent = '重新加载';
+            button.addEventListener(
+                'click',
+                () => {
+                    panel.remove();
+                    retry();
+                },
+                { once: true }
+            );
+            panel.appendChild(button);
+            const hint = document.createElement('small');
+            hint.textContent = '原页能正常阅读时，可直接在那个标签页按 R 切换表格。';
+            panel.appendChild(hint);
+            content.prepend(panel);
+            overlay.scrollTop = 0;
         },
         async _loadPostPage(overlay, baseUrl, targetPage) {
-            if (this._loadingMore) return;
-            this._loadingMore = true;
-
-            const ctx = this._ctx;
-            const sheetKey = this._currentSheet;
-            const cached = this._sheetCache[sheetKey];
-            if (!cached) return;
-
-            const content = overlay.querySelector('#tb__excel_content');
-            content.innerHTML = '<div style="text-align:center;padding:40px;color:#999;font-size:14px">加载第 ' + targetPage + ' 页...</div>';
-
+            const key = this._currentSheet;
+            const old = this._sheetCache[key];
+            if (!old || !Number.isSafeInteger(targetPage) || targetPage < 1) return;
+            const href = targetPage === 1 ? baseUrl : baseUrl + '?pn=' + targetPage;
+            const request = (this._reading = {});
+            overlay.querySelector('#tb__row_count').textContent = '加载中…';
+            const current = () => this._reading === request && this._currentSheet === key && this._sheetCache[key] === old;
             try {
-                const url = targetPage === 1 ? baseUrl : `${baseUrl}?pn=${targetPage}`;
-                const resp = await fetch(url, { credentials: 'include' });
-                const html = await resp.text();
-                const uncommented = html.replace(/<!--/g, '').replace(/-->/g, '');
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(uncommented, 'text/html');
-
-                const tidMatch = baseUrl.match(/\/p\/(\d+)/);
-                const tid = tidMatch ? tidMatch[1] : '';
-                const rows = [];
-
-                doc.querySelectorAll('.l_post').forEach((el, i) => {
-                    let author = '', pid = '', commentNum = 0;
-                    try {
-                        const df = el.getAttribute('data-field');
-                        if (df) {
-                            const parsed = JSON.parse(df);
-                            author = parsed.author?.user_name || '';
-                            pid = parsed.content?.post_id || '';
-                            commentNum = parseInt(parsed.content?.comment_num) || 0;
-                        }
-                    } catch {}
-                    if (!author) author = el.querySelector('.p_author_name, .d_name a')?.textContent?.trim() || '';
-                    const contentEl = this._clonePostContent(el.querySelector('.d_post_content, .j_d_post_content, .p_content'));
-                    let postContent = this._processContent(contentEl);
-                    postContent = postContent.replace(/该楼层疑似违规已被系统折叠/g, '')
-                        .replace(/隐藏此楼/g, '').replace(/查看此楼/g, '')
-                        .replace(/^\s+/, '');
-                    if (commentNum > 0 && pid && tid) {
-                        postContent += ` <span class="tb__lzl-toggle" data-pid="${pid}" data-tid="${tid}" data-count="${commentNum}">▶ 展开回复(${commentNum})</span>`;
-                    }
-                    const tail = el.querySelector('.post-tail-wrap span, .p_tail, .acore_reply_tail')?.textContent?.trim() || '';
-                    const floorNum = (targetPage - 1) * 30 + i + 1;
-                    rows.push([`${floorNum}楼`, author, this._htmlCell(postContent), tail]);
-                });
-
-                const pagerTextEl = doc.querySelector('.l_pager, .pb_list_pager');
-                let totalPages = cached.totalPages || 1;
-                if (pagerTextEl) {
-                    const match = pagerTextEl.textContent.match(/共\s*(\d+)\s*页/);
-                    if (match) {
-                        totalPages = parseInt(match[1]);
-                    }
-                }
-                if (totalPages === 1) totalPages = Math.max(1, Math.ceil(rows.length / 30));
-
-                const nextLink = doc.querySelector('.pb_list_pager a.next, .l_pager .pager_next, .pager a[href*="pn="]');
-                if (nextLink && nextLink.href && /pn=\d+/.test(nextLink.href)) {
-                    this._nextPageUrls[sheetKey] = nextLink.href.startsWith('http') ? nextLink.href : 'https://tieba.baidu.com' + nextLink.href;
-                } else {
-                    delete this._nextPageUrls[sheetKey];
-                }
-
-                cached.rows = rows;
-                cached.currentPage = targetPage;
-                cached.totalPages = totalPages;
-                cached.baseUrl = baseUrl;
-
-                this._renderTable(overlay, rows, 'forms');
-                ctx.popNotification(`已加载第 ${targetPage} 页`);
-            } catch (e) {
-                console.error('Load page failed:', e);
-                ctx.popNotification('加载失败，请重试', 2000);
+                const page = await this._readPage(href, 'forms', old.totalPages);
+                if (!current()) return;
+                this._sheetCache[key] = page;
+                this._syncOriginalPostLink(overlay, href);
+                this._renderTable(overlay, page.rows, 'forms');
+                overlay.scrollTop = 0;
+            } catch (error) {
+                if (!current()) return;
+                overlay.querySelector('#tb__row_count').textContent = '共 ' + old.rows.length + ' 行';
+                this._showReadError(overlay, href, error, () => this._loadPostPage(overlay, baseUrl, targetPage), true);
             }
-            this._loadingMore = false;
         },
         async _openPost(href, title, overlay) {
             const ctx = this._ctx;
-            const originalUrl = this._safeHref(href);
+            const originalUrl = this._tiebaUrl(href);
             if (!originalUrl || !/\/p\/\d+/.test(originalUrl)) return;
             const postKey = '__post__' + originalUrl.replace(/[?#].*$/, '');
             const maxLabel = 18;
             const tabTitle = title.length > maxLabel ? title.slice(0, maxLabel) + '...' : title;
 
             const tabsContainer = overlay.querySelector('#tb__sheet_tabs');
-            let postTab = tabsContainer.querySelector(`.tb__sheet-tab[data-sheet="${CSS.escape(postKey)}"]`);
+            let postTab = Array.from(tabsContainer.querySelectorAll('.tb__sheet-post')).find(t => t.dataset.sheet === postKey);
             if (!postTab) {
                 const existingPostTabs = tabsContainer.querySelectorAll('.tb__sheet-tab.tb__sheet-post');
                 if (existingPostTabs.length >= 5) {
@@ -2328,156 +2690,63 @@
                 });
             }
 
-            tabsContainer.querySelectorAll('.tb__sheet-tab').forEach(t => t.classList.remove('active'));
-            postTab.classList.add('active');
-            this._currentSheet = postKey;
-            this._syncOriginalPostLink(overlay, originalUrl);
-
-            if (this._sheetCache[postKey]) {
-                this._renderTable(overlay, this._sheetCache[postKey].rows, 'forms');
-                return;
-            }
-
-            const content = overlay.querySelector('#tb__excel_content');
-            content.innerHTML = '<div style="text-align:center;padding:40px;color:#999;font-size:14px">加载中...</div>';
-            postTab.classList.add('tb__sheet-loading');
-
-            try {
-                const resp = await fetch(originalUrl, { credentials: 'include' });
-                const html = await resp.text();
-                const uncommented = html.replace(/<!--/g, '').replace(/-->/g, '');
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(uncommented, 'text/html');
-                const rows = [];
-                const posts = doc.querySelectorAll('.l_post');
-                const tidMatch = originalUrl.match(/\/p\/(\d+)/);
-                const tid = tidMatch ? tidMatch[1] : '';
-
-                posts.forEach((el, i) => {
-                    let author = '', pid = '', commentNum = 0;
-                    try {
-                        const df = el.getAttribute('data-field');
-                        if (df) {
-                            const parsed = JSON.parse(df);
-                            author = parsed.author?.user_name || '';
-                            pid = parsed.content?.post_id || '';
-                            commentNum = parseInt(parsed.content?.comment_num) || 0;
-                        }
-                    } catch {}
-                    if (!author) author = el.querySelector('.p_author_name, .d_name a')?.textContent?.trim() || '';
-                    const contentEl = this._clonePostContent(el.querySelector('.d_post_content, .j_d_post_content, .p_content'));
-                    let postContent = this._processContent(contentEl);
-                    postContent = postContent.replace(/该楼层疑似违规已被系统折叠/g, '')
-                        .replace(/隐藏此楼/g, '').replace(/查看此楼/g, '')
-                        .replace(/^\s+/, '');
-                    if (commentNum > 0 && pid && tid) {
-                        postContent += ` <span class="tb__lzl-toggle" data-pid="${pid}" data-tid="${tid}" data-count="${commentNum}">▶ 展开回复(${commentNum})</span>`;
-                    }
-                    const tail = el.querySelector('.post-tail-wrap span, .p_tail, .acore_reply_tail')?.textContent?.trim() || '';
-                    rows.push([`${i + 1}楼`, author, this._htmlCell(postContent), tail]);
-                });
-
-                const nextLink = doc.querySelector('.pb_list_pager a.next, .l_pager .pager_next, .pager a[href*="pn="]');
-                if (nextLink && nextLink.href && /pn=\d+/.test(nextLink.href)) {
-                    this._nextPageUrls[postKey] = nextLink.href.startsWith('http') ? nextLink.href : 'https://tieba.baidu.com' + nextLink.href;
-                }
-
-                const pagerTextEl = doc.querySelector('.l_pager, .pb_list_pager');
-                let totalPages = 1;
-                if (pagerTextEl) {
-                    const match = pagerTextEl.textContent.match(/共\s*(\d+)\s*页/);
-                    if (match) {
-                        totalPages = parseInt(match[1]);
-                    }
-                }
-                if (totalPages === 1) totalPages = Math.max(1, Math.ceil(rows.length / 30));
-
-                this._sheetCache[postKey] = {
-                    rows,
-                    type: 'forms',
-                    baseUrl: originalUrl.split('?')[0],
-                    originalUrl,
-                    currentPage: 1,
-                    totalPages
-                };
-                postTab.classList.remove('tb__sheet-loading');
-                if (this._currentSheet === postKey) {
-                    this._renderTable(overlay, rows, 'forms');
-                }
-            } catch (e) {
-                console.error('Post load failed:', e);
-                postTab.classList.remove('tb__sheet-loading');
-                if (this._currentSheet === postKey) {
-                    content.innerHTML = '<div style="text-align:center;padding:40px;color:#ff4d4f;font-size:14px">加载失败，请重试</div>';
-                }
-            }
+            return this._switchSheet(postTab, overlay, ctx);
         },
         async _switchSheet(tab, overlay, ctx) {
-            const sheetKey = tab.dataset.sheet;
-            if (sheetKey === this._currentSheet) return;
-
-            overlay.querySelectorAll('#tb__sheet_tabs .tb__sheet-tab').forEach(t => t.classList.remove('active'));
-            tab.classList.add('active');
-            this._currentSheet = sheetKey;
-
-            if (sheetKey === '__home__') {
-                const cached = this._sheetCache['__home__'];
-                this._syncOriginalPostLink(overlay, cached.originalUrl);
-                this._renderTable(overlay, cached.rows, cached.type);
-                return;
-            }
-
-            if (this._sheetCache[sheetKey]) {
-                const cached = this._sheetCache[sheetKey];
-                this._syncOriginalPostLink(overlay, cached.originalUrl || tab.dataset.href);
-                this._renderTable(overlay, cached.rows, cached.type || 'threads');
-                return;
-            }
-
-            this._syncOriginalPostLink(overlay, '');
-
+            const key = tab.dataset.sheet;
+            if (key === this._currentSheet && this._sheetCache[key]?.rows?.length) return;
+            const isPost = tab.classList.contains('tb__sheet-post');
+            const href = tab.dataset.href || '/f?kw=' + encodeURIComponent(key);
             const content = overlay.querySelector('#tb__excel_content');
-            content.innerHTML = '<div style="text-align:center;padding:40px;color:#999;font-size:14px">加载中...</div>';
-
+            const request = (this._reading = {});
+            const current = () => this._reading === request && this._currentSheet === key && tab.isConnected && this._active;
+            overlay.querySelectorAll('#tb__sheet_tabs .tb__sheet-tab').forEach(t => {
+                t.classList.toggle('active', t === tab);
+                t.classList.remove('tb__sheet-loading');
+            });
+            this._currentSheet = key;
+            overlay.scrollTop = 0;
+            const old = this._sheetCache[key];
+            if (old && (key === '__home__' || old.rows.length)) {
+                this._syncOriginalPostLink(overlay, old.originalUrl || '');
+                this._renderTable(overlay, old.rows, old.type);
+                return;
+            }
+            if (key === '__home__') {
+                this._toggle(ctx);
+                return;
+            }
+            this._syncOriginalPostLink(overlay, isPost ? href : '');
+            tab.classList.add('tb__sheet-loading');
+            overlay.querySelector('#tb__row_count').textContent = '加载中…';
+            content.textContent = '正在读取' + (isPost ? '帖子正文' : '帖子列表') + '…';
             try {
-                const url = tab.dataset.href || `https://tieba.baidu.com/f?kw=${encodeURIComponent(sheetKey)}`;
-                const resp = await fetch(url, { credentials: 'include' });
-                const html = await resp.text();
-                const uncommented = html.replace(/<!--/g, '').replace(/-->/g, '');
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(uncommented, 'text/html');
-                let { rows, imageCount } = this._collectThreadRows(doc);
-
-                const nextLink = doc.querySelector('.pb_list_pager a.next, #frs_list_pager a.next, .l_pager .pager_next');
-                if (nextLink && nextLink.href) {
-                    this._nextPageUrls[sheetKey] = nextLink.href.startsWith('http') ? nextLink.href : 'https://tieba.baidu.com' + nextLink.href;
-                }
-
-                this._sheetCache[sheetKey] = { rows, type: 'threads' };
-                if (this._currentSheet === sheetKey) {
-                    this._renderTable(overlay, rows, 'threads');
-                }
-
-                // 贴吧列表缩略图由站点脚本异步补齐；静态响应无图时再读取渲染后的同源页面。
-                if (rows.length > 0 && imageCount === 0) {
-                    const renderedDocument = await this._loadRenderedForumDocument(url);
-                    if (renderedDocument) {
-                        const rendered = this._collectThreadRows(renderedDocument);
-                        if (rendered.rows.length > 0 && rendered.imageCount > 0) {
-                            rows = rendered.rows;
-                            imageCount = rendered.imageCount;
-                            this._sheetCache[sheetKey] = { rows, type: 'threads' };
-                            if (this._currentSheet === sheetKey) {
-                                this._renderTable(overlay, rows, 'threads');
-                            }
+                const page = await this._readPage(href, isPost ? 'forms' : 'threads');
+                if (!current()) return;
+                if (page.next) this._nextPageUrls[key] = page.next;
+                else delete this._nextPageUrls[key];
+                this._sheetCache[key] = page;
+                this._renderTable(overlay, page.rows, page.type);
+                tab.classList.remove('tb__sheet-loading');
+                if (page.loadMedia) {
+                    // 缩略图失败不影响已经读出的帖子。
+                    try {
+                        const live = await this._loadRenderedForumDocument(href);
+                        if (!current() || !live || this._sheetCache[key] !== page) return;
+                        const extra = this._collectThreadRows(live);
+                        if (extra.rows.length >= page.rows.length && extra.imageCount) {
+                            page.rows = extra.rows;
+                            this._renderTable(overlay, page.rows, 'threads');
                         }
-                    }
+                    } catch {}
                 }
             } catch (e) {
-                console.error('Sheet load failed:', e);
-                if (this._currentSheet === sheetKey) {
-                    content.innerHTML = '<div style="text-align:center;padding:40px;color:#ff4d4f;font-size:14px">加载失败，请重试</div>';
-                }
+                if (!current()) return;
+                delete this._sheetCache[key];
+                delete this._nextPageUrls[key];
+                this._showReadError(overlay, href, e, () => this._switchSheet(tab, overlay, ctx));
+            } finally {
+                if (current()) tab.classList.remove('tb__sheet-loading');
             }
         },
         _parseLzlPost(post) {
@@ -2545,11 +2814,7 @@
                     const totalPages = Math.ceil(count / 10);
                     for (let pn = 1; pn <= Math.min(totalPages, 5); pn++) {
                         const url = `https://tieba.baidu.com/p/comment?tid=${tid}&pid=${pid}&pn=${pn}`;
-                        const resp = await fetch(url, { credentials: 'include' });
-                        const html = await resp.text();
-                        const uncommented = html.replace(/<!--/g, '').replace(/-->/g, '');
-                        const parser = new DOMParser();
-                        const doc = parser.parseFromString(uncommented, 'text/html');
+                        const doc = await this._fetchDocument(url);
                         doc.querySelectorAll('.lzl_single_post, .lzl_single_post_old').forEach(post => {
                             const r = this._parseLzlPost(post);
                             if (r.author || r.text) allReplies.push(r);
@@ -2590,17 +2855,18 @@
                 toggle.dataset.count = count;
             }
         },
-        _processContent(el) {
+        _processContent(el, full = false) {
             if (!el) return '';
             const parts = [];
             let textLen = 0;
             const walk = (node) => {
-                if (textLen > 400) return;
+                if (!full && textLen > 400) return;
                 if (node.nodeType === Node.TEXT_NODE) {
                     const t = node.textContent.trim();
                     if (t) { parts.push(this._escapeHtml(t)); textLen += t.length; }
                 } else if (node.nodeType === Node.ELEMENT_NODE) {
                     const tag = node.tagName;
+                    if (['NOSCRIPT', 'SCRIPT', 'STYLE', 'BUTTON', 'TEMPLATE', 'SVG'].includes(tag)) return;
                     if (tag === 'IMG') {
                         if (this._isContentImage(node)) {
                             parts.push(this._buildExcelImageHtml(node));
@@ -2609,7 +2875,7 @@
                             parts.push(alt ? `[${this._escapeHtml(alt)}]` : '[表情]');
                         }
                     } else if (tag === 'BR') {
-                        parts.push(' ');
+                        parts.push(full ? '<br>' : ' ');
                     } else if (tag === 'A') {
                         if (node.querySelector('img, video')) {
                             // 贴吧常用链接包裹正文图片，必须递归子节点才能保留图片。
@@ -2624,12 +2890,13 @@
                         parts.push('<span class="tb__img-tag">[视频]</span>');
                     } else {
                         for (const child of node.childNodes) walk(child);
+                        if (full && (tag === 'P' || tag === 'DIV') && parts.length && parts[parts.length - 1] !== '<br>') parts.push('<br>');
                     }
                 }
             };
             for (const child of el.childNodes) walk(child);
-            // textLen 已限制正文长度，不能再按 HTML 字符数截断，否则会切坏图片候选属性和闭合标签。
-            return parts.join(' ').replace(/\s{2,}/g, ' ').trim();
+            // 仅限制列表摘要的文本长度，避免截断正文或切坏 HTML 标签。
+            return parts.join(full ? '' : ' ').replace(/\s{2,}/g, ' ').replace(/(<br>)+$/g, '').trim();
         },
         _escapeHtml(s) {
             return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -2638,93 +2905,23 @@
             return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         },
         _collectData(ctx, pageType) {
+            if (pageType === 'home') {
+                const feed = this._modernCards(document, true);
+                if (feed.rows.length) return feed.rows;
+            }
             const rows = [];
             if (pageType === 'threads') {
-                ctx.$$('.j_thread_list').forEach((el, i) => {
-                    const titleLink = el.querySelector('.threadlist_title a, a.j_th_tit');
-                    const titleText = el.querySelector('.j_th_tit') || titleLink;
-                    const title = titleText?.textContent?.trim() || '';
-                    let href = this._safeHref(titleLink?.href || '');
-                    if (!href) {
-                        try {
-                            const df = el.getAttribute('data-field');
-                            if (df) { const id = JSON.parse(df).id; if (id) href = 'https://tieba.baidu.com/p/' + id; }
-                        } catch {}
-                    }
-                    let author = '';
-                    try {
-                        const df = el.getAttribute('data-field');
-                        if (df) author = JSON.parse(df).author_name || '';
-                    } catch {}
-                    if (!author) author = el.querySelector('.frs-author-name')?.textContent?.trim() || '';
-
-                    let reply = '0';
-                    const replyEl = el.querySelector('.threadlist_rep_num');
-                    if (replyEl) {
-                        const redText = replyEl.querySelector('.red_text');
-                        if (redText) {
-                            reply = redText.textContent.trim();
-                        } else {
-                            const allText = replyEl.textContent.trim();
-                            const match = allText.match(/\d+/);
-                            if (match) reply = match[0];
-                        }
-                    }
-                    if (!reply || reply === '0') {
-                        try {
-                            const df = el.getAttribute('data-field');
-                            if (df) {
-                                const parsed = JSON.parse(df);
-                                if (parsed.reply_num) reply = String(parsed.reply_num);
-                            }
-                        } catch {}
-                    }
-
-                    const last = el.querySelector('.threadlist_author .frs-author-name-wrap .frs-author-name, .is_show_create_time')?.textContent?.trim() || '';
-                    if (title) {
-                        const imageHtml = this._buildExcelImagesHtml(el.querySelectorAll('.threadlist_media img, .threadlist_pic img'));
-                        const cell = href
-                            ? `<a href="${this._escapeAttr(href)}">${this._escapeHtml(title)}</a>${imageHtml}`
-                            : `${this._escapeHtml(title)}${imageHtml}`;
-                        rows.push([`${i + 1}`, this._htmlCell(cell), author, reply, last]);
-                    }
-                });
+                return this._collectThreadRows(document).rows;
             } else if (pageType === 'forms') {
-                let posts = Array.from(document.querySelectorAll('.l_post.j_l_post'));
-                if (!posts.length) {
-                    const container = document.getElementById('j_p_postlist') || document.querySelector('#pb_content');
-                    if (container) {
-                        const raw = container.innerHTML.replace(/<!--/g, '').replace(/-->/g, '');
-                        const temp = document.createElement('div');
-                        temp.innerHTML = raw;
-                        posts = Array.from(temp.querySelectorAll('.l_post'));
-                    }
+                const page = Math.max(1, parseInt(new URL(location.href).searchParams.get('pn'),10) || 1);
+                const direct = this._postRows(document, location.href, page);
+                if (direct.length) return direct;
+                const root = document.getElementById('j_p_postlist') || document.getElementById('pb_content');
+                if (root && root.innerHTML.includes('<!--')) {
+                    const doc = new DOMParser().parseFromString(root.innerHTML.replace(/<!--|-->/g, ''), 'text/html');
+                    return this._postRows(doc, location.href, page);
                 }
-                const tidMatch = location.href.match(/\/p\/(\d+)/);
-                const tid = tidMatch ? tidMatch[1] : '';
-                posts.forEach((el, i) => {
-                    let author = '', pid = '', commentNum = 0;
-                    try {
-                        const df = el.getAttribute('data-field');
-                        if (df) {
-                            const parsed = JSON.parse(df);
-                            author = parsed.author?.user_name || '';
-                            pid = parsed.content?.post_id || '';
-                            commentNum = parseInt(parsed.content?.comment_num) || 0;
-                        }
-                    } catch {}
-                    if (!author) author = el.querySelector('.p_author_name, .d_name a')?.textContent?.trim() || '';
-                    const contentEl = this._clonePostContent(el.querySelector('.d_post_content, .j_d_post_content, .p_content'));
-                    let content = this._processContent(contentEl);
-                    content = content.replace(/该楼层疑似违规已被系统折叠/g, '')
-                        .replace(/隐藏此楼/g, '').replace(/查看此楼/g, '')
-                        .replace(/^\s+/, '');
-                    if (commentNum > 0 && pid && tid) {
-                        content += ` <span class="tb__lzl-toggle" data-pid="${pid}" data-tid="${tid}" data-count="${commentNum}">▶ 展开回复(${commentNum})</span>`;
-                    }
-                    const tail = el.querySelector('.post-tail-wrap span, .p_tail, .acore_reply_tail')?.textContent?.trim() || '';
-                    rows.push([`${i + 1}楼`, author, this._htmlCell(content), tail]);
-                });
+                return [];
             }
 
             if (pageType === 'home' || rows.length === 0) {
@@ -2775,7 +2972,7 @@
             }
 
             if (rows.length === 0) {
-                const allLinks = Array.from(document.querySelectorAll('a[href*="/p/"], a[href*="/f?kw="]'));
+                const allLinks = Array.from(document.querySelectorAll('a[href*="/p/"]')).filter(a => !a.closest('#tb__excel_overlay, .left-content, .right-nav-bar, .frs-right-sidebar'));
                 const seen = new Set();
                 allLinks.forEach((a, i) => {
                     const text = a.textContent?.trim();
